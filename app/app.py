@@ -88,6 +88,7 @@ def load_data_from_csv():
 
 def create_sample_data():
     """Create sample data for demonstration"""
+    import numpy as np
     countries = {
         'NGA': 'Nigeria', 'KEN': 'Kenya', 'GHA': 'Ghana', 'ZAF': 'South Africa',
         'ETH': 'Ethiopia', 'UGA': 'Uganda', 'TZA': 'Tanzania', 'RWA': 'Rwanda'
@@ -95,19 +96,24 @@ def create_sample_data():
     
     sample_data = []
     for iso3, country in countries.items():
-        for year in [2020, 2021, 2022]:
-            # Generate realistic sample scores
-            base_score = 0.3 + (hash(iso3) % 40) / 100  # 0.3-0.7 range
+        base_score = 0.3 + (hash(iso3) % 40) / 100
+        
+        for i, year in enumerate([2018, 2019, 2020, 2021, 2022]):
+            # Add realistic variations and trends
+            trend = 0.01 * i  # Gradual improvement
+            noise = np.random.normal(0, 0.02)  # Random variation
+            
+            composite = max(0.1, min(0.9, base_score + trend + noise))
             
             sample_data.append({
                 'iso3': iso3,
                 'country': country,
                 'year': year,
-                'composite_score': base_score + (year - 2020) * 0.02,  # Slight improvement over time
-                'education_subindex': base_score + 0.1,
-                'digital_subindex': base_score - 0.05,
-                'finance_subindex': base_score + 0.05,
-                'employment_subindex': base_score - 0.1,
+                'composite_score': composite,
+                'education_subindex': max(0.1, min(0.9, base_score + 0.1 + trend + np.random.normal(0, 0.03))),
+                'digital_subindex': max(0.1, min(0.9, base_score - 0.05 + trend*1.5 + np.random.normal(0, 0.04))),
+                'finance_subindex': max(0.1, min(0.9, base_score + 0.05 + trend*0.8 + np.random.normal(0, 0.03))),
+                'employment_subindex': max(0.1, min(0.9, base_score - 0.1 + trend*0.5 + np.random.normal(0, 0.02))),
                 'region': 'Sub-Saharan Africa'
             })
     
@@ -218,10 +224,19 @@ def create_trend_chart(df, countries=None):
         y='composite_score',
         color='country',
         title='Digital Readiness Trends Over Time',
-        labels={'composite_score': 'Readiness Score', 'year': 'Year'}
+        labels={'composite_score': 'Readiness Score', 'year': 'Year'},
+        markers=True
     )
     
-    fig.update_layout(height=400)
+    # Add trend lines and improve styling
+    fig.update_traces(line=dict(width=3), marker=dict(size=6))
+    fig.update_layout(
+        height=400,
+        hovermode='x unified',
+        xaxis=dict(showgrid=True),
+        yaxis=dict(showgrid=True, range=[0, 1])
+    )
+    
     return fig
 
 def main():
@@ -237,7 +252,6 @@ def main():
         df = load_data_from_db()
         if df is None:
             df = load_data_from_csv()
-            st.info("📊 Using local data (database not connected)")
         else:
             st.success("📊 Connected to database")
     
@@ -246,7 +260,7 @@ def main():
         return
     
     # Sidebar filters
-    st.sidebar.header("🔧 Filters")
+    st.sidebar.header("🔧 Global Filters")
     
     # Year selection
     available_years = sorted(df['year'].unique(), reverse=True)
@@ -300,12 +314,17 @@ def main():
     
     with col1:
         st.subheader("🗺️ Geographic Distribution")
-        map_fig = create_choropleth_map(df, selected_year)
+        # Interactive year filter for map
+        map_year = st.selectbox("Year for Map:", available_years, key="map_year", index=0)
+        map_fig = create_choropleth_map(df, map_year)
         st.plotly_chart(map_fig, use_container_width=True)
     
     with col2:
         st.subheader("🏆 Country Rankings")
-        ranking_fig = create_ranking_chart(df, selected_year)
+        # Interactive filters for rankings
+        rank_year = st.selectbox("Year for Rankings:", available_years, key="rank_year", index=0)
+        top_n = st.slider("Number of countries:", 5, 15, 10, key="top_n")
+        ranking_fig = create_ranking_chart(df, rank_year, top_n)
         st.plotly_chart(ranking_fig, use_container_width=True)
     
     # Detailed analysis
@@ -313,8 +332,12 @@ def main():
     col1, col2 = st.columns(2)
     
     with col1:
-        st.subheader(f"📊 {selected_country} - Sub-Index Breakdown")
-        radar_fig = create_radar_chart(df, selected_country_iso, selected_year)
+        st.subheader(f"📊 Sub-Index Breakdown")
+        # Interactive filters for radar chart
+        radar_country = st.selectbox("Country:", countries, key="radar_country", index=countries.index(selected_country))
+        radar_year = st.selectbox("Year:", available_years, key="radar_year", index=0)
+        radar_country_iso = df[df['country'] == radar_country]['iso3'].iloc[0]
+        radar_fig = create_radar_chart(df, radar_country_iso, radar_year)
         if radar_fig:
             st.plotly_chart(radar_fig, use_container_width=True)
         else:
@@ -322,8 +345,19 @@ def main():
     
     with col2:
         st.subheader("📈 Readiness Trends")
-        trend_fig = create_trend_chart(df)
-        st.plotly_chart(trend_fig, use_container_width=True)
+        # Interactive filters for trends
+        trend_countries = st.multiselect(
+            "Select countries for trends:", 
+            countries, 
+            default=countries[:5],
+            key="trend_countries"
+        )
+        if trend_countries:
+            trend_country_isos = df[df['country'].isin(trend_countries)]['iso3'].unique().tolist()
+            trend_fig = create_trend_chart(df, trend_country_isos)
+            st.plotly_chart(trend_fig, use_container_width=True)
+        else:
+            st.info("Select countries to view trends")
     
     # Data table
     st.markdown("---")
